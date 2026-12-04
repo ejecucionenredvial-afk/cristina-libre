@@ -829,6 +829,7 @@ document.addEventListener('click', async e => {
     S.news.unshift({ id: 'n' + Date.now(), tag: document.getElementById('nt').value, title: t, body: b, ts: Date.now() });
     save(); ui.sheet = null; ui.tab = 'home'; render(); toast('Noticia publicada');
   }
+  else if (a === 'impold') { if (!ui.impArm) { ui.impArm = true; render(); } else { ui.impArm = false; importOld(); } }
   else if (a === 'fblogin') { liveLogin(); }
   else if (a === 'fblogout') { LIVE.auth.signOut(); ui.sheet = null; toast('Sesión cerrada'); }
   else if (a === 'bulletin') { const b = boletin(); S.news = S.news.filter(n => n.id !== b.id); S.news.unshift(b); save(); ui.newsId = null; render(); toast('Boletín publicado en Noticias'); }
@@ -991,7 +992,7 @@ const EDITOR_EMAIL = 'diego.matias.jerez@hotmail.com';
 const LIVE_DOC = 'domingos2', LIVE_MEDIA = 'domingos2_media';
 function edBlock(s){
   if (!LIVE.on) return '<label style="display:flex;align-items:center;gap:10px;color:var(--text);font-size:16px"><input type="checkbox" id="ed" style="width:22px;height:22px" ' + (s.editor ? 'checked' : '') + '> Modo editor (cargar resultados, noticias, fotos)</label>';
-  if (LIVE.editor) return '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:var(--text)"><span>✏️ Editor conectado · los cambios se ven en todos los celulares</span><button class="btn ghost sm" data-act="fblogout">Salir</button></div>';
+  if (LIVE.editor) return '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:var(--text)"><span>✏️ Editor conectado · los cambios se ven en todos los celulares</span><button class="btn ghost sm" data-act="fblogout">Salir</button></div><div class="note" style="margin-top:10px">Si ya venías cargando resultados en la app anterior, podés traerlos acá. Reemplaza los partidos y resultados de este portal.</div><button class="btn sm' + (ui.impArm ? '' : ' ghost') + '" data-act="impold" style="margin-top:6px">' + (ui.impArm ? 'Tocá de nuevo para confirmar' : 'Traer partidos y resultados de la app anterior') + '</button>';
   return '<label for="fbe">Ingreso de editor</label><input id="fbe" type="email" autocomplete="username" value="' + EDITOR_EMAIL + '"><input id="fbp" type="password" autocomplete="current-password" placeholder="Contraseña"><button class="btn sm" data-act="fblogin" style="margin-top:6px">Ingresar como editor</button>';
 }
 function livePack(){
@@ -1054,6 +1055,28 @@ function liveInit(){
     });
     render();
   } catch (e) { console.warn('Firebase no disponible, sigue en modo local', e); LIVE.on = false; }
+}
+function importOld(){
+  if (!LIVE.on || !LIVE.editor) { toast('Primero ingresá como editor'); return; }
+  toast('Leyendo la app anterior…');
+  LIVE.db.collection('torneos').doc('mas50').get().then(snap => {
+    if (!snap.exists) { toast('No encontré datos en la app anterior'); return; }
+    const d = snap.data(), nm = {}; (d.teams || []).forEach(t => { nm[t.id] = t.name; });
+    const known = new Set(allTeams().map(t => t.name)), byJ = {};
+    (d.matches || []).filter(m => (m.zone === 'A' || m.zone === 'B') && nm[m.home] && nm[m.away] && known.has(nm[m.home]) && known.has(nm[m.away])).forEach(m => { (byJ[m.jornada] = byJ[m.jornada] || []).push(m); });
+    const js = Object.keys(byJ).map(Number).sort((a, b) => a - b); if (!js.length) { toast('La app anterior no tiene partidos para importar'); return; }
+    const [y, mo, dd] = S.settings.start.split('-').map(Number); let res = 0;
+    const out = js.map(j => {
+      const ms = byJ[j], ds = ms.map(m => m.date).filter(Boolean).sort(), fd = ds[0] || isoDate(new Date(y, mo - 1, dd + 7 * (j - 1))); let k = 0;
+      const games = ms.map(m => {
+        const pl = !!m.jugado && !m.anulado && m.scoreHome != null && m.scoreAway != null, g = { id: m.zone + j + '-' + (k++), zone: m.zone, home: nm[m.home], away: nm[m.away], time: m.time || '', date: m.date && m.date !== fd ? m.date : '', hs: pl ? m.scoreHome : null, as: pl ? m.scoreAway : null, wo: m.wo && nm[m.woFor] ? nm[m.woFor] : '', adm: m.adminResult && nm[m.adminResult.teamId] ? nm[m.adminResult.teamId] : '', anu: !!m.anulado };
+        if (pl || g.wo || g.adm) res++; return g;
+      });
+      games.forEach((g, i) => { if (!g.time) g.time = slotTime(S, i); });
+      return { n: j, date: fd, games };
+    });
+    S.fechas = out; save(); livePush(true); render(); toast('Listo: ' + out.length + ' fechas y ' + res + ' resultados traídos');
+  }).catch(e => toast('No pude leer la app anterior: ' + ((e && e.code) || 'error')));
 }
 (function liveBoot(){
   if (window.firebase) { liveInit(); return; }
