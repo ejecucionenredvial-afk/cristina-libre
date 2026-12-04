@@ -1099,6 +1099,10 @@ function liveInit(){
       if (LIVE.editor && LIVE.empty) livePush(true);
       render();
     });
+    LIVE.idle = 20 * 60 * 1000; LIVE.act = Date.now();
+    ['click', 'touchstart', 'keydown', 'input'].forEach(ev => document.addEventListener(ev, () => { LIVE.act = Date.now(); }, { passive: true, capture: true }));
+    const idleCheck = () => { if (LIVE.editor && Date.now() - LIVE.act > LIVE.idle) { LIVE.auth.signOut(); ui.sheet = null; toast('Sesión de editor cerrada por inactividad'); } };
+    setInterval(idleCheck, 15000); document.addEventListener('visibilitychange', () => { if (!document.hidden) idleCheck(); });
     render();
   } catch (e) { console.warn('Firebase no disponible', e); LIVE.on = false; LIVE.err = 'Error al conectar: ' + ((e && e.message) || e); if (ui.sheet === 'login') render(); }
 }
