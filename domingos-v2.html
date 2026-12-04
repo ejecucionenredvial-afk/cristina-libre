@@ -323,7 +323,16 @@ function logoMark(h){ return S.logo ? '<img class="logoimg" style="height:' + h 
 const ui = { confirmDel: null, confirmReset: false, tab: 'home', fecha: null, newsId: null, zone: 'A', sheet: null, toast: '', draft: { tag: 'Noticia', title: '', body: '' } };
 const played = g => g.hs !== null && g.as !== null && g.hs !== '' && g.as !== '';
 const done = g => !g.anu && (played(g) || g.wo || g.adm);
-const nextFecha = () => S.fechas.find(f => f.games.some(g => !g.anu && !done(g))) || S.fechas[S.fechas.length - 1];
+const nextFecha = () => {
+  const fs = S.fechas; let b = -1; fs.forEach((f, i) => { if (f.games.some(done)) b = i; });
+  if (b < 0) return fs[0];
+  const f = fs[b], live = f.games.filter(g => !g.anu), dn = live.filter(done).length, pend = live.length - dn;
+  const keep = pend > 0 && (isoDate(new Date()) <= f.date || dn < live.length / 2);
+  return keep ? f : (fs[b + 1] || f);
+};
+const pendientes = () => { const cur = nextFecha(), out = []; S.fechas.forEach(f => { if (f.n < cur.n) f.games.forEach(g => { if (!g.anu && !done(g)) out.push({ f, g }); }); }); return out; };
+function cleanAddr(st){ if (st && st.settings && /esc\(s\.address/.test(st.settings.address || '')) st.settings.address = ''; }
+cleanAddr(S);
 const lastFecha = () => { const p = S.fechas.filter(f => f.games.some(done)); return p[p.length - 1] || S.fechas[0]; };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -431,7 +440,7 @@ function weekPanel(){
   const t0 = gs.length ? gs[0].time : '', t1 = gs.length ? gs[gs.length - 1].time : '';
   return '<section class="panel" aria-label="Esta semana"><div class="ph"><h2 class="cond">Esta semana · Fecha ' + f.n + '</h2></div><div class="pb"><div class="wkgrid">' + lead('A') + lead('B') +
     '<div class="wk"><div class="meta">PRÓXIMA FECHA</div><div class="cond wkn">' + esc(fmtDate(f.date).long) + '</div><div class="note">' + (gs.length ? esc(t0 || 'a confirmar') + (t1 && t1 !== t0 ? ' a ' + esc(t1) : '') + ' hs · ' + gs.length + ' partidos' : '') + '</div></div>' +
-    '<div class="wk"><div class="meta">CANCHA</div><div class="cond wkn">' + esc(st.venue || 'A confirmar') + '</div><div class="note">' + esc(st.address || st.city || '') + '</div>' + (url ? '<a class="btn sm" href="' + url + '" target="_blank" rel="noopener" style="margin-top:8px;text-decoration:none;display:inline-flex;align-items:center">Cómo llegar</a>' : '') + '</div></div></div></section>';
+    '<div class="wk"><div class="meta">CANCHA</div><div class="cond wkn">' + esc(st.venue || 'A confirmar') + '</div><div class="note">' + esc(st.address || st.city || '') + '</div>' + (url ? '<a class="btn sm" href="' + url + '" target="_blank" rel="noopener" style="margin-top:8px;text-decoration:none;display:inline-flex;align-items:center">Cómo llegar</a>' : '') + '</div></div>' + (pendientes().length ? '<div class="note" style="margin-top:12px">⏳ Pendientes de fechas anteriores: ' + pendientes().map(x => esc(x.g.home + ' vs ' + x.g.away) + ' (fecha ' + x.f.n + ')').join(' · ') + '</div>' : '') + '</div></section>';
 }
 function boletin(){
   const f = nextFecha(), st = S.settings, P = [];
@@ -441,6 +450,7 @@ function boletin(){
   if (res.length) P.push('Resultados de la fecha ' + lf.n + ':\n' + res.map(g => '• ' + gameResult(g) + ' (Zona ' + g.zone + ')').join('\n'));
   const gs = sortG(f.games).filter(g => !g.anu), by = [].concat(byesOf('A', f), byesOf('B', f));
   P.push('Próxima fecha: fecha ' + f.n + ', ' + fmtDate(f.date).long + '.\n' + gs.map(g => '• ' + (g.time || 'a confirmar') + ' hs · ' + g.home + ' vs ' + g.away + ' (Zona ' + g.zone + ')' + (gdate(g, f) !== f.date ? ' · ' + fmtDate(gdate(g, f)).long : '')).join('\n') + (by.length ? '\nDescansan: ' + by.join(' y ') + '.' : ''));
+  const pe = pendientes(); if (pe.length) P.push('Partidos pendientes de fechas anteriores:\n' + pe.map(x => '• ' + x.g.home + ' vs ' + x.g.away + ' (fecha ' + x.f.n + ', Zona ' + x.g.zone + ')').join('\n'));
   P.push('Sede: ' + (st.venue || 'a confirmar') + (st.address ? ', ' + st.address : '') + (st.city ? ' (' + st.city + ')' : '') + '.');
   return { id: 'bol-' + f.n, tag: 'Fixture', title: 'Fecha ' + f.n + ' · ' + fmtDate(f.date).long + ': punteros, horarios y sede', body: P.join('\n\n'), ts: Date.now() };
 }
@@ -524,7 +534,7 @@ function sheetSettings(){
   const s = S.settings;
   return '<div class="sheet" data-act="closesheet"><div><h2 class="cond" style="margin:0 0 4px;font-size:28px">AJUSTES</h2>' +
     edBlock(s) +
-    '<label for="sd">Fecha 1 (primer domingo del torneo)</label><input type="date" id="sd" value="' + esc(s.start) + '"><label>Horarios de los partidos</label><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><label style="margin:0;flex:1;min-width:110px">Primer partido<input type="time" id="t0" value="' + esc(tcfg(S).start) + '"></label><label style="margin:0;flex:1;min-width:110px">Cada cuántos minutos<input type="number" id="t1" min="5" step="5" inputmode="numeric" value="' + tcfg(S).step + '"></label><label style="margin:0;flex:1;min-width:110px">Partidos a la vez<input type="number" id="t2" min="1" inputmode="numeric" value="' + tcfg(S).par + '"></label></div><label style="display:flex;align-items:center;gap:10px;color:var(--text);font-size:15px;margin-top:6px"><input type="checkbox" id="t3" style="width:22px;height:22px" checked> Aplicar a todas las fechas ya armadas (pisa los horarios cargados)</label><label for="ve">Cancha / sede</label><input id="ve" value="' + esc(s.venue) + '" placeholder="Nombre de la cancha"><label for="ad">Dirección de la cancha</label><input id="ad" value="\' + esc(s.address || \'\') + \'" placeholder="Calle y número"><label for="ci">Ciudad</label><input id="ci" value="' + esc(s.city) + '">' +
+    '<label for="sd">Fecha 1 (primer domingo del torneo)</label><input type="date" id="sd" value="' + esc(s.start) + '"><label>Horarios de los partidos</label><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><label style="margin:0;flex:1;min-width:110px">Primer partido<input type="time" id="t0" value="' + esc(tcfg(S).start) + '"></label><label style="margin:0;flex:1;min-width:110px">Cada cuántos minutos<input type="number" id="t1" min="5" step="5" inputmode="numeric" value="' + tcfg(S).step + '"></label><label style="margin:0;flex:1;min-width:110px">Partidos a la vez<input type="number" id="t2" min="1" inputmode="numeric" value="' + tcfg(S).par + '"></label></div><label style="display:flex;align-items:center;gap:10px;color:var(--text);font-size:15px;margin-top:6px"><input type="checkbox" id="t3" style="width:22px;height:22px" checked> Aplicar a todas las fechas ya armadas (pisa los horarios cargados)</label><label for="ve">Cancha / sede</label><input id="ve" value="' + esc(s.venue) + '" placeholder="Nombre de la cancha"><label for="ad">Dirección de la cancha</label><input id="ad" value="' + esc(s.address || '') + '" placeholder="Calle y número"><label for="ci">Ciudad</label><input id="ci" value="' + esc(s.city) + '">' +
     '<label>Logo del torneo (CFK Libre)</label><div style="display:flex;gap:8px;flex-wrap:wrap"><label class="btn ghost sm" style="display:inline-flex;align-items:center;margin:0;cursor:pointer;color:var(--text)">Subir logo<input type="file" accept="image/*" data-act="upload" data-kind="logo" style="display:none"></label>' + (S.logo ? '<button class="btn ghost sm" data-act="logocolors">Tomar colores del logo</button><button class="btn danger sm" data-act="dellogo">Quitar</button>' : '') + '</div>' +
     '<label>Colores</label><div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"><label style="margin:0;display:flex;gap:6px;align-items:center"><input type="color" id="cb" value="' + s.theme.blue + '" style="width:44px;height:44px;padding:2px"> Azul</label><label style="margin:0;display:flex;gap:6px;align-items:center"><input type="color" id="cs" value="' + s.theme.sky + '" style="width:44px;height:44px;padding:2px"> Celeste</label><label style="margin:0;display:flex;gap:6px;align-items:center"><input type="color" id="cg" value="' + s.theme.gold + '" style="width:44px;height:44px;padding:2px"> Amarillo</label></div>' +
     '<label>Foto de portada (opcional)</label><div style="display:flex;gap:8px"><label class="btn ghost sm" style="display:inline-flex;align-items:center;margin:0;cursor:pointer;color:var(--text)">Elegir foto<input type="file" accept="image/*" data-act="upload" data-kind="hero" style="display:none"></label>' + (S.hero ? '<button class="btn danger sm" data-act="delhero">Quitar</button>' : '') + '</div>' +
@@ -1017,7 +1027,7 @@ function liveApplyMain(r){
   S = Object.assign({}, r, keep); S.settings = S.settings || {}; S.settings.editor = ed;
   if (!S.settings.theme) S.settings.theme = Object.assign({}, DEF_THEME);
   ['A', 'B'].forEach(z => S.teams[z].forEach(t => { if (!t.crest && DEF_CRESTS[t.name]) t.crest = DEF_CRESTS[t.name]; }));
-  S.news = S.news || []; S.fechas = S.fechas || [];
+  S.news = S.news || []; S.fechas = S.fechas || []; cleanAddr(S);
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
   render();
 }
