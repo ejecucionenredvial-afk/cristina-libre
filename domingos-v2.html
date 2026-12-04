@@ -1079,6 +1079,7 @@ function liveInit(){
     firebase.initializeApp(FIREBASE_CONFIG);
     LIVE.db = firebase.firestore(); LIVE.auth = firebase.auth();
     LIVE.ref = LIVE.db.collection('torneos').doc(LIVE_DOC); LIVE.mref = LIVE.db.collection('torneos').doc(LIVE_MEDIA);
+    try { LIVE.auth.setPersistence(firebase.auth.Auth.Persistence.SESSION).catch(() => {}); } catch (e) {}
     LIVE.on = true; S.settings.editor = false;
     LIVE.ref.onSnapshot(snap => {
       if (snap.metadata && snap.metadata.hasPendingWrites) return;
