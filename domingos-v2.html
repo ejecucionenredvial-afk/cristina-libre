@@ -360,6 +360,8 @@ const nextFecha = () => {
 const pendientes = () => { const cur = nextFecha(), out = []; S.fechas.forEach(f => { if (f.n < cur.n) f.games.forEach(g => { if (!g.anu && !done(g)) out.push({ f, g }); }); }); return out; };
 function cleanAddr(st){ if (st && st.settings && /esc\(s\.address/.test(st.settings.address || '')) st.settings.address = ''; }
 cleanAddr(S);
+const DEMO = location.protocol === 'file:' || /claude\.(ai|com)|anthropic|usercontent|localhost|127\.0\.0\.1/.test(location.hostname);
+if (!DEMO) S.settings.editor = false;
 const lastFecha = () => { const p = S.fechas.filter(f => f.games.some(done)); return p[p.length - 1] || S.fechas[0]; };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -410,7 +412,7 @@ const NAV = [['home', 'Inicio'], ['news', 'Noticias'], ['fixture', 'Partidos'], 
 function navbar(){
   return '<header class="nav"><div class="wrap"><button class="brand" data-act="tab" data-tab="home" aria-label="Ir al inicio">' + logoMark(64) + '<span><b class="cond">CRISTINA LIBRE</b><small>Torneo +50 · Domingos</small></span></button>' +
     '<nav class="links" aria-label="Secciones">' + NAV.map(n => '<button data-act="tab" data-tab="' + n[0] + '" aria-current="' + (ui.tab === n[0]) + '">' + n[1] + '</button>').join('') + '</nav>' +
-    '<button class="iconbtn" data-act="settings" aria-label="Ajustes">' + svg(ICON.gear) + '</button></div></header>';
+    (S.settings.editor ? '<button class="iconbtn" data-act="settings" aria-label="Ajustes">' + svg(ICON.gear) + '</button>' : '') + '</div></header>';
 }
 function nextGame(){ const f = nextFecha(), gs = sortG(f.games); return { f, g: gs.find(g => !g.anu && !done(g)) || gs[0] }; }
 function hero(){
@@ -555,7 +557,7 @@ function viewGallery(){
 function viewContact(){
   return pageBox('Contacto', '<p style="font-size:17px;line-height:1.6">Para consultas, inscripción de equipos o novedades del torneo:</p><p class="note">WhatsApp de la organización: [COMPLETAR]<br>Sede: ' + esc(S.settings.venue || '[COMPLETAR]') + ' · ' + esc(S.settings.city || '') + '</p>');
 }
-function footer(){ return '<footer><div class="wrap"><div style="display:flex;align-items:center;gap:12px">' + logoMark(64) + '<div><div class="cond" style="font-size:22px;font-weight:700">CRISTINA LIBRE · DOMINGOS</div><div class="note">Torneo de fútbol +50 · Lanús</div></div></div></div></footer>'; }
+function footer(){ return '<footer><div class="wrap"><div style="display:flex;align-items:center;gap:12px">' + logoMark(64) + '<div><div class="cond" style="font-size:22px;font-weight:700">CRISTINA LIBRE · DOMINGOS</div><div class="note">Torneo de fútbol +50 · Lanús</div></div></div>' + (!S.settings.editor ? '<button data-act="editorlogin" style="background:none;border:0;color:var(--muted);opacity:.55;font-size:12px;padding:12px 0;margin-top:6px">Acceso editor</button>' : '') + '</div></footer>'; }
 
 function sheetSettings(){
   const s = S.settings;
@@ -572,6 +574,9 @@ function sheetTeamList(){
     '<label for="tl_A">Zona A</label><textarea id="tl_A" rows="9">' + esc(names('A').join('\n')) + '</textarea><label for="tl_B">Zona B</label><textarea id="tl_B" rows="9">' + esc(names('B').join('\n')) + '</textarea>' +
     '<div style="display:flex;gap:8px;margin-top:14px"><button class="btn" data-act="applylist">Aplicar</button><button class="btn ghost" data-act="closesheet">Cancelar</button></div></div></div>';
 }
+function sheetLogin(){
+  return '<div class="sheet" data-act="closesheet"><div><h2 class="cond" style="margin:0 0 4px;font-size:28px">ACCESO EDITOR</h2>' + edBlock(S.settings) + '<div style="display:flex;gap:8px;margin-top:14px"><button class="btn ghost" data-act="closesheet">Cerrar</button></div></div></div>';
+}
 function sheetNews(){
   const d = ui.draft;
   return '<div class="sheet" data-act="closesheet"><div><h2 class="cond" style="margin:0 0 4px;font-size:28px">NUEVA NOTICIA</h2><label for="nt">Etiqueta</label><select id="nt">' + ['Noticia', 'Destacada', 'Fixture', 'Sanciones', 'Posiciones', 'Torneo'].map(t => '<option' + (d.tag === t ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' +
@@ -582,7 +587,7 @@ function render(){ setTimeout(() => { const a = document.querySelector('.fstrip 
   applyTheme();
   const v = { home: homeView, news: viewNews, fixture: viewFixture, tables: viewTables, teams: viewTeams, gallery: viewGallery, contact: viewContact }[ui.tab]();
   document.getElementById('root').innerHTML = navbar() + v + footer() +
-    (ui.sheet === 'settings' ? sheetSettings() : ui.sheet === 'news' ? sheetNews() : ui.sheet === 'teamlist' ? sheetTeamList() : '') +
+    (ui.sheet === 'login' && !S.settings.editor ? sheetLogin() : !S.settings.editor ? '' : ui.sheet === 'settings' ? sheetSettings() : ui.sheet === 'news' ? sheetNews() : ui.sheet === 'teamlist' ? sheetTeamList() : '') +
     (ui.img ? sheetImg() : '') + (ui.txt ? sheetTxt() : '') + (ui.toast ? '<div class="toast" role="status">' + esc(ui.toast) + '</div>' : '');
 }
 function toast(t){ ui.toast = t; render(); setTimeout(() => { ui.toast = ''; render(); }, 2600); }
@@ -811,6 +816,8 @@ document.addEventListener('click', async e => {
     try { const file = new File([IMGBLOB], name, { type: 'image/png' }); if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Cristina Libre' }); return; } } catch (x) { if (x && x.name === 'AbortError') return; }
     const l = document.createElement('a'); l.href = ui.img.url; l.download = name; document.body.appendChild(l); l.click(); l.remove();
   }
+  else if (a === 'reloadpage') { location.reload(); }
+  else if (a === 'editorlogin') { ui.sheet = 'login'; render(); }
   else if (a === 'settings') { ui.sheet = 'settings'; render(); }
   else if (a === 'closesheet') { ui.sheet = null; render(); }
   else if (a === 'savesettings') {
@@ -1028,6 +1035,7 @@ const FIREBASE_CONFIG = { apiKey: "AIzaSyDa5OB8RSBkTako9fw-IhidGor-jEhNe1U", aut
 const EDITOR_EMAIL = 'diego.matias.jerez@hotmail.com';
 const LIVE_DOC = 'domingos2', LIVE_MEDIA = 'domingos2_media';
 function edBlock(s){
+  if (!LIVE.on && !DEMO) return '<div class="note">' + esc(LIVE.err || 'Conectando con el servidor… esperá unos segundos y volvé a tocar “Acceso editor”.') + '</div><button class="btn sm" data-act="reloadpage" style="margin-top:8px">Reintentar</button>';
   if (!LIVE.on) return '<label style="display:flex;align-items:center;gap:10px;color:var(--text);font-size:16px"><input type="checkbox" id="ed" style="width:22px;height:22px" ' + (s.editor ? 'checked' : '') + '> Modo editor (cargar resultados, noticias, fotos)</label>';
   if (LIVE.editor) return '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:var(--text)"><span>✏️ Editor conectado · los cambios se ven en todos los celulares</span><button class="btn ghost sm" data-act="fblogout">Salir</button></div><div class="note" style="margin-top:10px">Si ya venías cargando resultados en la app anterior, podés traerlos acá. Reemplaza los partidos y resultados de este portal.</div><button class="btn sm' + (ui.impArm ? '' : ' ghost') + '" data-act="impold" style="margin-top:6px">' + (ui.impArm ? 'Tocá de nuevo para confirmar' : 'Traer partidos y resultados de la app anterior') + '</button>';
   return '<label for="fbe">Ingreso de editor</label><input id="fbe" type="email" autocomplete="username" value="' + EDITOR_EMAIL + '"><input id="fbp" type="password" autocomplete="current-password" placeholder="Contraseña"><button class="btn sm" data-act="fblogin" style="margin-top:6px">Ingresar como editor</button>';
@@ -1091,7 +1099,7 @@ function liveInit(){
       render();
     });
     render();
-  } catch (e) { console.warn('Firebase no disponible, sigue en modo local', e); LIVE.on = false; }
+  } catch (e) { console.warn('Firebase no disponible', e); LIVE.on = false; LIVE.err = 'Error al conectar: ' + ((e && e.message) || e); if (ui.sheet === 'login') render(); }
 }
 function importOld(){
   if (!LIVE.on || !LIVE.editor) { toast('Primero ingresá como editor'); return; }
@@ -1115,10 +1123,11 @@ function importOld(){
     S.fechas = out; save(); livePush(true); render(); toast('Listo: ' + out.length + ' fechas y ' + res + ' resultados traídos');
   }).catch(e => toast('No pude leer la app anterior: ' + ((e && e.code) || 'error')));
 }
+if (/editor/.test(location.hash) && !S.settings.editor) { ui.sheet = 'login'; }
 (function liveBoot(){
   if (window.firebase) { liveInit(); return; }
   const urls = ['app', 'firestore', 'auth'].map(n => 'https://www.gstatic.com/firebasejs/10.13.2/firebase-' + n + '-compat.js');
-  const next = i => { if (i >= urls.length) { liveInit(); return; } const sc = document.createElement('script'); sc.src = urls[i]; sc.onload = () => next(i + 1); sc.onerror = () => console.warn('Sin Firebase: modo local'); document.head.appendChild(sc); };
+  const next = i => { if (i >= urls.length) { liveInit(); return; } const sc = document.createElement('script'); sc.src = urls[i]; sc.onload = () => next(i + 1); sc.onerror = () => { LIVE.err = 'No se pudo cargar el servicio de datos (Firebase). Revisá tu internet o desactivá el bloqueador de anuncios y tocá Reintentar.'; console.warn('Sin Firebase'); if (ui.sheet === 'login') render(); }; document.head.appendChild(sc); };
   next(0);
 })();
 </script>
