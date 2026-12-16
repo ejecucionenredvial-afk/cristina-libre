@@ -377,7 +377,8 @@ function buildSeed(){
   };
   st.fechas = genFixture(st, st.settings.start, [{ games: [{"zone": "A", "home": "El Rejunte", "away": "Guadalupe", "time": "09:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}, {"zone": "A", "home": "Patronato", "away": "Arbolito", "time": "12:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}, {"zone": "A", "home": "Los Amigos", "away": "Primavera", "time": "14:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}, {"zone": "A", "home": "Los Santias", "away": "Chaco For Ever", "time": "19:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}, {"zone": "A", "home": "Laureles", "away": "Las Águilas (Coco)", "time": "16:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}, {"zone": "B", "home": "Charly", "away": "El Golazo", "time": "08:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}, {"zone": "B", "home": "Gasoleros", "away": "Los Piratas", "time": "10:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}, {"zone": "B", "home": "Mondelo", "away": "811", "time": "11:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}, {"zone": "B", "home": "Sabalero", "away": "Azules", "time": "15:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}, {"zone": "B", "home": "Kamikazes", "away": "Jamaica", "time": "17:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}, {"zone": "B", "home": "Lanús", "away": "Urquiza", "time": "18:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}] }]);
   st.fechas[0].games.push({ id: 'X1-0', zone: 'A', home: 'Armate Uno', away: 'Las Águilas (Cacho)', time: '13:00', hs: null, as: null, date: '', wo: '', adm: '', pen: '', anu: false });
-  st.news.unshift({ id: 'n2', tag: 'Fecha 1', title: 'Armate Uno vs Las Águilas (Cacho): final del torneo anterior', body: 'El domingo 24/01 a las 13:00 se juega la final del torneo anterior. Las Águilas (Cacho) juega solo este partido y no suma en la tabla de la Zona A. Desde ahí el lugar lo ocupa Las Águilas (Coco).', ts: Date.now() });
+  st.news.unshift({ id: 'n2', tag: 'Fecha 1', title: 'Armate Uno vs Las Águilas (Cacho): final del torneo anterior', body: 'En la fecha 1, a las 13:00, se juega la final del torneo anterior. Las Águilas (Cacho) juega solo este partido y no suma en la tabla de la Zona A. Desde ahí el lugar lo ocupa Las Águilas (Coco).', ts: Date.now() });
+  [['Charly', 'El Golazo', 2, 4], ['El Rejunte', 'Guadalupe', 0, 1], ['Gasoleros', 'Los Piratas', 0, 4], ['Patronato', 'Arbolito', 2, 2], ['Los Amigos', 'Primavera', 0, 5], ['Sabalero', 'Azules', 2, 0], ['Laureles', 'Las Águilas (Coco)', 0, 0], ['Kamikazes', 'Jamaica', 0, 0], ['Lanús', 'Urquiza', 1, 0]].forEach(r => { const g = st.fechas[0].games.find(x => x.home === r[0] && x.away === r[1]); if (g) { g.hs = r[2]; g.as = r[3]; } });
   retireTeam(st, 'B', '811', 2);
   return st;
 }
@@ -678,9 +679,19 @@ function sheetSettings(){
 function nextSundayIso(){ const d = new Date(); d.setDate(d.getDate() + ((7 - d.getDay()) % 7 || 7)); return isoDate(d); }
 function newTourBlock(){
   const st = ui.nt || 0, hdr = '<div class="expbox" style="border-top-color:#a33"><div class="meta" style="margin-bottom:8px;color:#ff9a9a">NUEVO TORNEO</div>';
-  if (st === 0) return hdr + '<p class="note" style="margin:0 0 10px">Cuando termine el torneo, desde acá se borran los resultados y se arma todo de cero. Los equipos, escudos y colores se conservan.</p><button class="btn danger" data-act="ntstart">Empezar torneo de nuevo</button>' + (LIVE.on || localStorage.getItem('cl_domingos_backup') ? '<button class="btn ghost' + (ui.rbArm ? ' danger' : '') + '" data-act="restore" style="margin-left:8px">' + (ui.rbArm ? 'Tocá de nuevo para restaurar' : 'Restaurar el último respaldo') + '</button>' : '') + '</div>';
+  if (st === 0) return hdr + '<p class="note" style="margin:0 0 10px">Cuando termine el torneo, desde acá se borran los resultados y se arma todo de cero. Los equipos, escudos y colores se conservan.</p><button class="btn danger" data-act="ntstart">Empezar torneo de nuevo</button><button class="btn' + (ui.offArm ? ' danger' : ' ghost') + '" data-act="official" style="margin-left:8px">' + (ui.offArm ? 'Tocá de nuevo: BORRA resultados' : 'Cargar el fixture oficial') + '</button>' + (LIVE.on || localStorage.getItem('cl_domingos_backup') ? '<button class="btn ghost' + (ui.rbArm ? ' danger' : '') + '" data-act="restore" style="margin-left:8px">' + (ui.rbArm ? 'Tocá de nuevo para restaurar' : 'Restaurar el último respaldo') + '</button>' : '') + '</div>';
   if (st === 1) return hdr + '<p style="margin:0 0 10px;color:var(--text)"><b>Confirmación 1 de 2.</b> Se van a borrar <b>todos los resultados, horarios y fechas</b> del torneo actual, y se arma un fixture nuevo. Se guarda un respaldo del torneo actual antes de borrar.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn danger" data-act="nt2">Sí, quiero seguir</button><button class="btn ghost" data-act="ntcancel">Cancelar</button></div></div>';
   return hdr + '<p style="margin:0 0 10px;color:var(--text)"><b>Confirmación 2 de 2 (última).</b> Elegí el día de la primera fecha del nuevo torneo y confirmá.</p><label for="nts">Primera fecha (domingo)</label><input type="date" id="nts" value="' + nextSundayIso() + '"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn danger" data-act="ntgo">CONFIRMO: BORRAR Y EMPEZAR</button><button class="btn ghost" data-act="ntcancel">Cancelar</button></div></div>';
+}
+function loadOfficial(){
+  makeBackup();
+  const st = buildSeed(), crest = {}; allTeams().forEach(t => { if (t.crest) crest[t.name] = t.crest; });
+  ['A', 'B'].forEach(z => st.teams[z].forEach(t => { if (crest[t.name]) t.crest = crest[t.name]; }));
+  S.teams = st.teams; S.fechas = st.fechas; S.settings.start = st.settings.start; S.bracket = null;
+  S.news = S.news.filter(n => !/^bol-/.test(n.id));
+  if (!S.news.some(n => n.id === 'n2')) { const n2 = st.news.find(n => n.id === 'n2'); if (n2) S.news.unshift(n2); }
+  ui.offArm = false; ui.sheet = null; ui.fecha = null; ui.tab = 'home'; save(); livePush(true); render(); window.scrollTo(0, 0);
+  toast('Fixture oficial cargado: fecha 1 sin resultados, 811 retirado y fecha 2 armada');
 }
 function makeBackup(){
   const pk = livePack(), js = JSON.stringify(pk);
@@ -971,6 +982,7 @@ document.addEventListener('click', async e => {
   if (ui.confirmReset && a !== 'reset') { ui.confirmReset = false; }
   if (ui.nt && !['ntstart', 'nt2', 'ntcancel', 'ntgo'].includes(a)) ui.nt = 0;
   if (ui.rbArm && a !== 'restore') ui.rbArm = false;
+  if (ui.offArm && a !== 'official') ui.offArm = false;
   if (ui.brArm && a !== 'breset') ui.brArm = false;
   if (a === 'tab') { ui.tab = el.dataset.tab; ui.newsId = null; render(); window.scrollTo(0, 0); }
   else if (a === 'news') { ui.tab = 'news'; ui.newsId = el.dataset.id; render(); window.scrollTo(0, 0); }
@@ -1029,6 +1041,7 @@ document.addEventListener('click', async e => {
   else if (a === 'nt2') { ui.nt = 2; render(); }
   else if (a === 'ntcancel') { ui.nt = 0; ui.rbArm = false; render(); }
   else if (a === 'ntgo') { newTournament(); }
+  else if (a === 'official') { if (!ui.offArm) { ui.offArm = true; render(); } else { loadOfficial(); } }
   else if (a === 'restore') { if (!ui.rbArm) { ui.rbArm = true; render(); } else { ui.rbArm = false; restoreBackup(); } }
   else if (a === 'teamlist') { ui.sheet = 'teamlist'; render(); }
   else if (a === 'applylist') {
