@@ -535,7 +535,7 @@ function timeSel(g, f){
   const list = slotsList(); if (g.time && !list.includes(g.time)) { list.push(g.time); list.sort(); }
   const cap = tcfg(S).par, used = {};
   if (f) f.games.forEach(x => { if (x !== g && !x.anu && x.time && gdate(x, f) === gdate(g, f)) used[x.time] = (used[x.time] || 0) + 1; });
-  return '<select class="tmin" aria-label="Hora" data-act="gtime" data-id="' + g.id + '"><option value="">--:--</option>' + list.map(t => { const taken = (used[t] || 0) >= cap && t !== g.time; return '<option value="' + t + '"' + (t === g.time ? ' selected' : '') + (taken ? ' disabled' : '') + '>' + t + (taken ? ' ✗ ocupado' : '') + '</option>'; }).join('') + '</select>';
+  return '<select class="tmin" aria-label="Hora" data-act="gtime" data-id="' + g.id + '"><option value="">--:--</option>' + list.map(t => { const taken = (used[t] || 0) >= cap && t !== g.time; return '<option value="' + t + '"' + (t === g.time ? ' selected' : '') + '>' + t + (taken ? ' ⇄ cambiar' : '') + '</option>'; }).join('') + '</select>';
 }
 function gstate(g, f){
   const v = g.anu ? 'anu' : g.wo ? 'wo:' + g.wo : g.adm ? 'adm:' + g.adm : g.pen ? 'pen:' + g.pen : '';
@@ -1108,8 +1108,13 @@ document.addEventListener('change', e => {
     for (const f of S.fechas) for (const g of f.games) if (g.id === el.dataset.id) { g.wo = v.startsWith('wo:') ? v.slice(3) : ''; g.adm = v.startsWith('adm:') ? v.slice(4) : ''; g.pen = v.startsWith('pen:') ? v.slice(4) : ''; g.anu = v === 'anu'; }
     save(); render();
   } else if (el.dataset.act === 'gtime') {
-    for (const f of S.fechas) for (const g of f.games) if (g.id === el.dataset.id) g.time = el.value;
-    save(); render();
+    let msg = '';
+    for (const f of S.fechas) for (const g of f.games) if (g.id === el.dataset.id) {
+      const nt = el.value, cap = tcfg(S).par, same = f.games.filter(x => x !== g && !x.anu && x.time === nt && gdate(x, f) === gdate(g, f));
+      if (nt && same.length >= cap) { same[0].time = g.time || ''; msg = 'Cambié los horarios: ' + same[0].home + ' vs ' + same[0].away + ' pasa a ' + (g.time || 'sin hora'); }
+      g.time = nt;
+    }
+    save(); render(); if (msg) toast(msg);
   } else if (el.dataset.act === 'crest' && el.files && el.files[0]) {
     const t = S.teams[el.dataset.z][+el.dataset.i];
     readImage(el.files[0], 160, url => { t.crest = url; const ok = save(); render(); toast(ok ? 'Escudo cargado' : 'No hay lugar para más escudos'); }, true);
