@@ -249,7 +249,7 @@ const SEED_TEAMS = {
   A: ['Armate Uno', 'El Rejunte', 'Patronato', 'Los Amigos', 'Los Santias', 'Laureles', 'Las Águilas (Coco)', 'Chaco For Ever', 'Primavera', 'Arbolito', 'Guadalupe'],
   B: ['Charly', 'Gasoleros', 'Mondelo', 'Sabalero', 'Kamikazes', 'Lanús', 'Urquiza', 'Jamaica', 'Azules', '811', 'Los Piratas', 'El Golazo']
 };
-const FIRST_SUNDAY = '2027-01-24';
+const FIRST_SUNDAY = '2026-12-13';
 
 function rr(teams){
   const t = teams.slice(), n = t.length, rounds = [];
@@ -296,6 +296,76 @@ function genFixture(st, startIso, old){
   }
   return out;
 }
+function solveRounds(R, pairs, F, cap, forced, mustPlay){
+  let nodes = 0, seed = 12345;
+  const rand = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
+  const rnd = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
+  function round(rem, L, first){
+    if (!rem.length) return [];
+    if (L === 0 || rem.length > L * cap) return null;
+    const deg = {}; rem.forEach(p => { deg[p[0]] = (deg[p[0]] || 0) + 1; deg[p[1]] = (deg[p[1]] || 0) + 1; });
+    if (Object.keys(deg).some(t => deg[t] > L)) return null;
+    const must = R.filter(t => deg[t] === L || (first && mustPlay.includes(t))), minSize = Math.max(0, rem.length - (L - 1) * cap), used = {}, pick = [];
+    if (first) { for (const fp of forced) { const q = rem.find(p => (p[0] === fp[0] && p[1] === fp[1]) || (p[0] === fp[1] && p[1] === fp[0])); if (!q || used[q[0]] || used[q[1]]) return null; used[q[0]] = used[q[1]] = 1; pick.push(q); } }
+    const order = rnd(rem.slice());
+    function dfs(start){
+      if (++nodes > 40000) return null;
+      const m = must.find(t => !used[t]);
+      if (m) {
+        const c = order.filter(p => (p[0] === m || p[1] === m) && !used[p[0]] && !used[p[1]]);
+        for (const p of c) { used[p[0]] = used[p[1]] = 1; pick.push(p); const r = dfs(start); if (r) return r; pick.pop(); used[p[0]] = used[p[1]] = 0; }
+        return null;
+      }
+      if (pick.length < cap) {
+        for (let i = start; i < order.length; i++) {
+          const p = order[i]; if (used[p[0]] || used[p[1]] || pick.includes(p)) continue;
+          used[p[0]] = used[p[1]] = 1; pick.push(p); const r = dfs(i + 1); if (r) return r; pick.pop(); used[p[0]] = used[p[1]] = 0;
+        }
+      }
+      if (pick.length >= minSize) {
+        const sel = pick.slice(), left = rem.filter(p => !sel.includes(p)), r = round(left, L - 1, false);
+        if (r) return [sel].concat(r);
+      }
+      return null;
+    }
+    return dfs(0);
+  }
+  for (let t = 0; t < 40; t++) { nodes = 0; const r = round(rnd(pairs.slice()), F, true); if (r) return r; }
+  return null;
+}
+const FIX2 = { pairs: [['Sabalero', 'Mondelo']], times: [['Charly', '08:00'], ['El Golazo', '09:00'], ['Sabalero', '12:00'], ['Los Santias', '13:00']] };
+function fixTimes(st, f){
+  const gs = f.games.filter(g => !g.anu), fixed = new Set(), used = {};
+  FIX2.times.forEach(x => { const g = gs.find(h => (h.home === x[0] || h.away === x[0]) && !fixed.has(h)); if (g) { g.time = x[1]; fixed.add(g); used[x[1]] = 1; } });
+  const rest = gs.filter(g => !fixed.has(g)).sort((a, b) => (a.time || '').localeCompare(b.time || '') || a.id.localeCompare(b.id)); let j = 0;
+  rest.forEach(g => { let t = slotTime(st, j); while (used[t]) { j++; t = slotTime(st, j); } g.time = t; used[t] = 1; j++; });
+}
+function retireTeam(st, z, name, from){
+  const tm = st.teams[z].find(t => t.name === name); if (!tm) return 'No encuentro ese equipo.';
+  const isDone = g => !g.anu && ((g.hs !== null && g.as !== null && g.hs !== '' && g.as !== '') || g.wo || g.adm);
+  const later = st.fechas.filter(f => f.n >= from);
+  if (!later.length) return 'No hay fechas desde la ' + from + '.';
+  if (later.some(f => f.games.some(g => g.zone === z && isDone(g)))) return 'Ya hay resultados cargados desde la fecha ' + from + ' en la Zona ' + z + ', no se puede retirar desde ahí.';
+  const R = st.teams[z].filter(t => t.name !== name && !t.out).map(t => t.name);
+  const key = (a, b) => a < b ? a + '|' + b : b + '|' + a, played = new Set();
+  st.fechas.filter(f => f.n < from).forEach(f => f.games.forEach(g => { if (g.zone === z && !g.anu) played.add(key(g.home, g.away)); }));
+  const pairs = []; for (let i = 0; i < R.length; i++) for (let j = i + 1; j < R.length; j++) if (!played.has(key(R[i], R[j]))) pairs.push([R[i], R[j]]);
+  const pin = later[0].n === 2 && FIX2.pairs.every(p => R.includes(p[0]) && R.includes(p[1])), mp = pin ? FIX2.times.map(x => x[0]).filter(t => R.includes(t)) : [];
+  const sched = solveRounds(R, pairs, later.length, Math.floor(R.length / 2), pin ? FIX2.pairs : [], mp);
+  if (!sched) return 'No pude rearmar las fechas que quedan. Probá retirarlo desde otra fecha.';
+  const par = tcfg(st).par;
+  later.forEach((f, i) => {
+    f.games = f.games.filter(g => g.zone !== z);
+    (sched[i] || []).forEach((p, k) => {
+      const cnt = {}; f.games.forEach(g => { if (!g.anu && g.time) cnt[g.time] = (cnt[g.time] || 0) + 1; });
+      let j = 0, t = slotTime(st, 0); while ((cnt[t] || 0) >= par) { j++; t = slotTime(st, j); }
+      f.games.push({ id: z + f.n + '-r' + k, zone: z, home: p[0], away: p[1], time: t, hs: null, as: null, date: '', wo: '', adm: '', pen: '', anu: false });
+    });
+  });
+  if (pin) fixTimes(st, later[0]);
+  tm.out = from;
+  return '';
+}
 function buildSeed(){
   const st = {
     v: 4,
@@ -308,6 +378,7 @@ function buildSeed(){
   st.fechas = genFixture(st, st.settings.start, [{ games: [{"zone": "A", "home": "El Rejunte", "away": "Guadalupe", "time": "09:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}, {"zone": "A", "home": "Patronato", "away": "Arbolito", "time": "12:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}, {"zone": "A", "home": "Los Amigos", "away": "Primavera", "time": "14:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}, {"zone": "A", "home": "Los Santias", "away": "Chaco For Ever", "time": "19:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}, {"zone": "A", "home": "Laureles", "away": "Las Águilas (Coco)", "time": "16:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}, {"zone": "B", "home": "Charly", "away": "El Golazo", "time": "08:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}, {"zone": "B", "home": "Gasoleros", "away": "Los Piratas", "time": "10:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}, {"zone": "B", "home": "Mondelo", "away": "811", "time": "11:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}, {"zone": "B", "home": "Sabalero", "away": "Azules", "time": "15:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}, {"zone": "B", "home": "Kamikazes", "away": "Jamaica", "time": "17:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}, {"zone": "B", "home": "Lanús", "away": "Urquiza", "time": "18:00", "hs": null, "as": null, "date": "", "wo": "", "adm": "", "pen": "", "anu": false}] }]);
   st.fechas[0].games.push({ id: 'X1-0', zone: 'A', home: 'Armate Uno', away: 'Las Águilas (Cacho)', time: '13:00', hs: null, as: null, date: '', wo: '', adm: '', pen: '', anu: false });
   st.news.unshift({ id: 'n2', tag: 'Fecha 1', title: 'Armate Uno vs Las Águilas (Cacho): final del torneo anterior', body: 'El domingo 24/01 a las 13:00 se juega la final del torneo anterior. Las Águilas (Cacho) juega solo este partido y no suma en la tabla de la Zona A. Desde ahí el lugar lo ocupa Las Águilas (Coco).', ts: Date.now() });
+  retireTeam(st, 'B', '811', 2);
   return st;
 }
 let S;
@@ -320,7 +391,7 @@ if (S.settings.theme.blue === OLD_THEME.blue && S.settings.theme.gold === OLD_TH
 const names = z => namesOf(S, z);
 const allTeams = () => S.teams.A.concat(S.teams.B);
 const teamCount = () => allTeams().length;
-function changeTeams(){ S.fechas = genFixture(S, S.settings.start, S.fechas); save(); }
+function changeTeams(){ const old = S.fechas; S.fechas = genFixture(S, S.settings.start, old); S.fechas.forEach(f => { const o = old.find(x => x.n === f.n); if (o && o.pub !== undefined) f.pub = o.pub; }); save(); }
 var LIVE = { on: false, editor: false, loaded: false, empty: false, t: null, ref: null, mref: null, db: null, auth: null, lastMedia: '' };
 function save(){ let ok = true; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { ok = false; } livePush(); return ok; }
 
@@ -368,19 +439,22 @@ function logoMark(h){ return S.logo ? '<img class="logoimg" style="height:' + h 
 const ui = { confirmDel: null, confirmReset: false, tab: 'home', fecha: null, newsId: null, zone: 'A', sheet: null, toast: '', draft: { tag: 'Noticia', title: '', body: '' } };
 const played = g => g.hs !== null && g.as !== null && g.hs !== '' && g.as !== '';
 const done = g => !g.anu && (played(g) || g.wo || g.adm);
+const maxDoneN = () => S.fechas.reduce((m, f) => f.games.some(done) ? Math.max(m, f.n) : m, 1);
+const pubOf = f => f.pub !== undefined ? !!f.pub : f.n <= maxDoneN();
+const FV = () => { if (S.settings.editor) return S.fechas; const v = S.fechas.filter(pubOf); return v.length ? v : S.fechas.slice(0, 1); };
 const nextFecha = () => {
-  const fs = S.fechas; let b = -1; fs.forEach((f, i) => { if (f.games.some(done)) b = i; });
+  const fs = FV(); let b = -1; fs.forEach((f, i) => { if (f.games.some(done)) b = i; });
   if (b < 0) return fs[0];
   const f = fs[b], live = f.games.filter(g => !g.anu), dn = live.filter(done).length, pend = live.length - dn;
   const keep = pend > 0 && (isoDate(new Date()) <= f.date || dn < live.length / 2);
   return keep ? f : (fs[b + 1] || f);
 };
-const pendientes = () => { const cur = nextFecha(), out = []; S.fechas.forEach(f => { if (f.n < cur.n) f.games.forEach(g => { if (!g.anu && !done(g)) out.push({ f, g }); }); }); return out; };
+const pendientes = () => { const cur = nextFecha(), out = []; FV().forEach(f => { if (f.n < cur.n) f.games.forEach(g => { if (!g.anu && !done(g)) out.push({ f, g }); }); }); return out; };
 function cleanAddr(st){ if (st && st.settings && /esc\(s\.address/.test(st.settings.address || '')) st.settings.address = ''; if (st && st.settings && st.settings.tPar === 2 && !st.settings.tParMig) { delete st.settings.tPar; st.settings.tParMig = 1; } }
 cleanAddr(S);
 const DEMO = location.protocol === 'file:' || /claude\.(ai|com)|anthropic|usercontent|localhost|127\.0\.0\.1/.test(location.hostname);
 if (!DEMO) S.settings.editor = false;
-const lastFecha = () => { const p = S.fechas.filter(f => f.games.some(done)); return p[p.length - 1] || S.fechas[0]; };
+const lastFecha = () => { const p = FV().filter(f => f.games.some(done)); return p[p.length - 1] || FV()[0]; };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function standings(zone){
@@ -530,14 +604,15 @@ function qMatch(g, f, toks){
 function qResults(){
   const q = (ui.q || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); if (!q) return '';
   const toks = q.split(/\s+/), ed = S.settings.editor; let n = 0, out = '';
-  S.fechas.forEach(f => { const gs = sortG(f.games).filter(g => (ed || !g.anu) && qMatch(g, f, toks)); if (!gs.length) return; n += gs.length;
+  FV().forEach(f => { const gs = sortG(f.games).filter(g => (ed || !g.anu) && qMatch(g, f, toks)); if (!gs.length) return; n += gs.length;
     out += '<div class="meta" style="margin:14px 0 6px;cursor:pointer" data-act="fecha" data-n="' + f.n + '" data-clear="1">FECHA ' + f.n + ' · ' + fmtDate(f.date).long.toUpperCase() + '</div>' + gs.map(g => matchRow(g, f, ed)).join(''); });
   return '<p class="note">' + (n ? n + (n === 1 ? ' partido encontrado' : ' partidos encontrados') : 'No se encontraron partidos para "' + esc(ui.q) + '".') + '</p>' + out;
 }
 function viewFixture(){
-  const cur = ui.fecha || nextFecha().n, f = S.fechas.find(x => x.n === cur), ed = S.settings.editor;
-  const chips = '<div class="seg fstrip">' + S.fechas.map(x => '<button data-act="fecha" data-n="' + x.n + '" aria-pressed="' + (x.n === cur) + '">Fecha ' + x.n + '</button>').join('') + '</div>';
-  return pageBox('Partidos', chips + '<p class="note">' + fmtDate(f.date).long + (ed ? ' · Modo editor: cargá los resultados en los casilleros.' : '') + '</p>' + sortG(f.games).filter(g => ed || !g.anu).map(g => matchRow(g, f, ed)).join('') + (ed ? swapBox(f) : '') + exportBar(f));
+  const ed = S.settings.editor, FVs = FV(), cur = FVs.some(x => x.n === ui.fecha) ? ui.fecha : nextFecha().n, f = FVs.find(x => x.n === cur) || FVs[0];
+  const chips = '<div class="seg fstrip">' + FVs.map(x => '<button data-act="fecha" data-n="' + x.n + '" aria-pressed="' + (x.n === cur) + '">Fecha ' + x.n + (ed && !pubOf(x) ? ' 🔒' : '') + '</button>').join('') + '</div>';
+  const pubBar = ed ? '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px"><span class="meta">' + (pubOf(f) ? '✅ Fecha publicada: la ven todos' : '🔒 Fecha oculta: solo la ves vos') + '</span><button class="btn sm" data-act="pubfecha" data-n="' + f.n + '">' + (pubOf(f) ? 'Ocultar al público' : 'Publicar fecha ' + f.n) + '</button></div>' : '';
+  return pageBox('Partidos', chips + pubBar + '<p class="note">' + fmtDate(f.date).long + (ed ? ' · Modo editor: cargá los resultados en los casilleros.' : '') + '</p>' + sortG(f.games).filter(g => ed || !g.anu).map(g => matchRow(g, f, ed)).join('') + (ed ? swapBox(f) : '') + exportBar(f));
 }
 function searchBox(){
   return '<div style="display:flex;gap:8px;margin-bottom:12px"><input id="q" type="search" data-act="q" value="' + esc(ui.q || '') + '" placeholder="🔍 Buscar equipo, fecha, día u hora" aria-label="Buscar partidos" style="flex:1;min-height:44px;font-size:16px">' + ((ui.q || '').trim() ? '<button class="btn ghost" data-act="qclear">Limpiar</button>' : '') + '</div>';
@@ -556,10 +631,20 @@ function exportBar(f){
 function viewTables(){
   return pageBox('Tablas de posiciones', '<div class="grid g21" style="margin:0;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))">' + ['A', 'B'].map(z => '<div><div class="meta" style="margin-bottom:6px">ZONA ' + z + '</div><div class="exprow" style="margin-bottom:8px"><button class="btn sm ghost" data-act="exp" data-k="zimg" data-z="' + z + '">📷 Imagen</button><button class="btn sm ghost" data-act="exp" data-k="zdl" data-z="' + z + '">⬇️ Descargar</button></div><table><thead><tr><th>POS</th><th>EQUIPO</th><th>PTS</th><th>PJ</th><th>G</th><th>E</th><th>P</th><th>DG</th></tr></thead><tbody>' + standings(z).map((r, i) => '<tr><td class="cond">' + (i + 1) + '</td><td><span class="tn">' + badge(r.t, 40) + esc(r.t) + '</span></td><td class="p cond">' + r.pts + '</td><td>' + r.pj + '</td><td>' + r.g + '</td><td>' + r.e + '</td><td>' + r.p + '</td><td>' + (r.gf - r.gc) + '</td></tr>').join('') + '</tbody></table></div>').join('') + '</div><p class="note">Los 3 primeros de cada zona clasifican. Victoria 2 pts · empate 1 pt · desempate: diferencia de gol, goles a favor, orden alfabético.</p>');
 }
+const teamOut = n => { const t = allTeams().find(x => x.name === n); return t && t.out; };
 function editRow(z, i, t){
   const conf = ui.confirmDel === z + i;
   return '<div class="team" style="flex-wrap:wrap"><label class="cbtn" title="Tocá para cargar el escudo">' + badge(t.name, 64) + '<input type="file" accept="image/*" data-act="crest" data-z="' + z + '" data-i="' + i + '" style="display:none"></label>' +
     '<input data-act="rename" data-z="' + z + '" data-i="' + i + '" value="' + esc(t.name) + '" aria-label="Nombre del equipo" style="flex:1;min-width:120px"><button class="btn danger sm" data-act="delteam" data-z="' + z + '" data-i="' + i + '">' + (conf ? '¿Seguro?' : 'Quitar') + '</button></div>';
+}
+function retireBox(){
+  const act = []; ['A', 'B'].forEach(z => S.teams[z].forEach(t => { if (!t.out) act.push({ z, n: t.name }); }));
+  const sel = ui.retSel || {}, nF = S.fechas.length, def = sel.from || Math.min(nF, Math.max(2, (lastFecha().n || 1) + 1));
+  const outs = allTeams().filter(t => t.out).map(t => '<div class="meta">' + esc(t.name) + ' · retirado desde la fecha ' + t.out + '</div>').join('');
+  return '<div class="meta" style="margin:18px 0 8px">RETIRAR UN EQUIPO DEL TORNEO</div><p class="note">El equipo queda en la tabla con lo que ya jugó y no juega más desde la fecha que elijas. Las fechas que quedan de su zona se rearman y se conservan las anteriores.</p>' + outs +
+    '<div class="addrow" style="flex-wrap:wrap"><select id="ret_t" aria-label="Equipo a retirar" style="flex:1;min-width:160px">' + act.map(a => '<option value="' + a.z + '|' + esc(a.n) + '"' + (sel.v === a.z + '|' + a.n ? ' selected' : '') + '>Zona ' + a.z + ' · ' + esc(a.n) + '</option>').join('') + '</select>' +
+    '<select id="ret_f" aria-label="Desde la fecha">' + S.fechas.filter(f => f.n >= 2).map(f => '<option value="' + f.n + '"' + (f.n === def ? ' selected' : '') + '>Desde la fecha ' + f.n + '</option>').join('') + '</select>' +
+    '<button class="btn danger sm" data-act="retire">' + (ui.confirmRet ? '¿Seguro? Tocá de nuevo' : 'Retirar') + '</button></div>';
 }
 function viewTeams(){
   const ed = S.settings.editor;
@@ -567,8 +652,8 @@ function viewTeams(){
   const note = ed ? '<p class="note">Modo editor: cambiá el nombre, tocá el escudo para cargarlo, o agregá y quitá equipos. Al cambiar la lista el fixture se rearma y se conservan los resultados de los partidos que siguen existiendo. Para cargar todos los escudos juntos, nombrá cada archivo como el equipo (por ejemplo Charly.png).</p>' : '';
   const body = ['A', 'B'].map(z => '<div class="meta" style="margin:12px 0 8px">ZONA ' + z + ' · ' + S.teams[z].length + ' EQUIPOS</div>' + (ed
     ? '<div class="teams ed">' + S.teams[z].map((t, i) => editRow(z, i, t)).join('') + '</div><div class="addrow"><input id="add_' + z + '" placeholder="Agregar equipo a la Zona ' + z + '" aria-label="Nuevo equipo de la zona ' + z + '"><button class="btn sm" data-act="addteam" data-z="' + z + '">Agregar</button></div>'
-    : '<div class="teams">' + standings(z).map(r => '<button class="team" data-act="teamq" data-t="' + esc(r.t) + '" style="border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;width:100%">' + badge(r.t, 64) + '<div><div style="font-weight:700;text-transform:uppercase">' + esc(r.t) + '</div><div class="meta">' + r.pj + ' PJ · ' + r.pts + ' PTS</div></div></button>').join('') + '</div>')).join('');
-  return pageBox('Equipos', note + body, right);
+    : '<div class="teams">' + standings(z).map(r => '<button class="team" data-act="teamq" data-t="' + esc(r.t) + '" style="border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;width:100%">' + badge(r.t, 64) + '<div><div style="font-weight:700;text-transform:uppercase">' + esc(r.t) + '</div><div class="meta">' + r.pj + ' PJ · ' + r.pts + ' PTS' + (teamOut(r.t) ? ' · SE RETIRÓ' : '') + '</div></div></button>').join('') + '</div>')).join('');
+  return pageBox('Equipos', note + body + (ed ? retireBox() : ''), right);
 }
 function viewGallery(){
   const ed = S.settings.editor;
@@ -686,7 +771,7 @@ const DOWN = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábad
 const longDate = iso => { const [y, m, d] = iso.split('-').map(Number); return DOWN[new Date(y, m - 1, d).getDay()] + ' ' + d + ' de ' + MONTHS[m - 1]; };
 const shortDate = iso => { const [y, m, d] = iso.split('-').map(Number); return ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'][new Date(y, m - 1, d).getDay()] + ' ' + String(d).padStart(2, '0') + '-' + String(m).padStart(2, '0'); };
 const todayLabel = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear(); };
-const byesOf = (z, f) => names(z).filter(t => !f.games.some(g => g.zone === z && (g.home === t || g.away === t)));
+const byesOf = (z, f) => S.teams[z].filter(t => !(t.out && f.n >= t.out)).map(t => t.name).filter(t => !f.games.some(g => g.zone === z && (g.home === t || g.away === t)));
 const M = (g, f) => ({ zone: g.zone, home: g.home, away: g.away, time: g.time || '', date: gdate(g, f), hs: g.hs, as: g.as, jugado: played(g), wo: g.wo || '', adm: g.adm || '', anulado: !!g.anu });
 const byTime = (a, b) => a.date.localeCompare(b.date) || (a.time || '99:99').localeCompare(b.time || '99:99');
 function fullGames(f){ return f.games.map(g => M(g, f)).filter(m => !m.anulado).sort(byTime); }
@@ -862,7 +947,7 @@ async function copyText(t){
   try { await navigator.clipboard.writeText(t); toast('¡Copiado!'); } catch (e) { ui.txt = t; render(); const b = document.getElementById('txtbox'); if (b) { b.focus(); b.select(); } }
 }
 function waText(t){ try { const w = window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank'); if (!w) throw 0; } catch (e) { ui.txt = t; render(); } }
-const fechaN = () => S.fechas.find(x => x.n === (ui.fecha || nextFecha().n)) || S.fechas[0];
+const fechaN = () => FV().find(x => x.n === (ui.fecha || nextFecha().n)) || FV()[0];
 async function doExport(kind, arg){
   const f = kind === 'zimg' || kind === 'zdl' ? null : fechaN();
   if (kind === 'wa') return waText(fullText(f));
@@ -882,12 +967,24 @@ document.addEventListener('click', async e => {
   if (el.classList.contains('sheet') && e.target !== el) return;
   const a = el.dataset.act;
   if (ui.confirmDel && a !== 'delteam') { ui.confirmDel = null; render(); }
+  if (ui.confirmRet && a !== 'retire') { ui.confirmRet = false; render(); }
   if (ui.confirmReset && a !== 'reset') { ui.confirmReset = false; }
   if (ui.nt && !['ntstart', 'nt2', 'ntcancel', 'ntgo'].includes(a)) ui.nt = 0;
   if (ui.rbArm && a !== 'restore') ui.rbArm = false;
   if (ui.brArm && a !== 'breset') ui.brArm = false;
   if (a === 'tab') { ui.tab = el.dataset.tab; ui.newsId = null; render(); window.scrollTo(0, 0); }
   else if (a === 'news') { ui.tab = 'news'; ui.newsId = el.dataset.id; render(); window.scrollTo(0, 0); }
+  else if (a === 'pubfecha') { const f = S.fechas.find(x => x.n === +el.dataset.n); if (f) { f.pub = !pubOf(f); save(); livePush(true); render(); toast(f.pub ? 'Fecha ' + f.n + ' publicada' : 'Fecha ' + f.n + ' oculta al público'); } }
+  else if (a === 'retire') {
+    const v = (document.getElementById('ret_t') || {}).value, from = +((document.getElementById('ret_f') || {}).value);
+    if (!v) { toast('Elegí un equipo'); return; }
+    ui.retSel = { v, from };
+    if (!ui.confirmRet) { ui.confirmRet = true; render(); return; }
+    ui.confirmRet = false;
+    const zz = v.split('|')[0], nm = v.slice(2), r = retireTeam(S, zz, nm, from);
+    if (r) { render(); toast(r); return; }
+    S.bracket = null; save(); livePush(true); render(); toast(nm + ' se retiró desde la fecha ' + from);
+  }
   else if (a === 'fecha') { ui.fecha = +el.dataset.n; if (el.dataset.clear) ui.q = ''; render(); window.scrollTo(0, 0); }
   else if (a === 'qclear') { ui.q = ''; render(); }
   else if (a === 'teamq') { asstAsk('¿Cuándo juega ' + el.dataset.t + '?'); }
@@ -945,12 +1042,14 @@ document.addEventListener('click', async e => {
     changeTeams(); ui.sheet = null; ui.fecha = null; render(); toast('Lista cargada: ' + teamCount() + ' equipos');
   }
   else if (a === 'addteam') {
+    if (allTeams().some(t => t.out)) { toast('Hay un equipo retirado: no se pueden agregar ni quitar equipos sin romper el fixture.'); return; }
     const z = el.dataset.z, inp = document.getElementById('add_' + z), n = inp.value.trim();
     if (!n) { toast('Escribí el nombre del equipo'); return; }
     if (allTeams().some(t => norm(t.name) === norm(n))) { toast('Ese equipo ya existe'); return; }
     S.teams[z].push({ name: n, crest: '' }); changeTeams(); render(); toast('Equipo agregado a la Zona ' + z);
   }
   else if (a === 'delteam') {
+    if (allTeams().some(t => t.out)) { toast('Hay un equipo retirado: no se pueden agregar ni quitar equipos sin romper el fixture.'); return; }
     const z = el.dataset.z, i = +el.dataset.i, key = z + i;
     if (ui.confirmDel !== key) { ui.confirmDel = key; render(); return; }
     ui.confirmDel = null;
@@ -1048,7 +1147,7 @@ function gLine(g, f, withDate){
   const r = gameResult(g); return '• ' + when + ' · ' + (r && !g.anu && !g.wo && !g.adm ? r : g.home + ' vs ' + g.away + (r ? ' (' + r + ')' : '')) + ' (Zona ' + g.zone + ')';
 }
 function teamGames(n){
-  const out = []; S.fechas.forEach(f => f.games.forEach(g => { if ((g.home === n || g.away === n) && !g.anu) out.push({ g, f }); }));
+  const out = []; FV().forEach(f => f.games.forEach(g => { if ((g.home === n || g.away === n) && !g.anu) out.push({ g, f }); }));
   return out.sort((a, b) => gdate(a.g, a.f).localeCompare(gdate(b.g, b.f)) || (a.g.time || '').localeCompare(b.g.time || ''));
 }
 function teamSummary(n){
@@ -1069,10 +1168,10 @@ function standingsText(z, top){
 }
 function asstAnswer(q){
   const n = nq(q), teams = findTeams(q), fm = n.match(/fecha (\d+)/) || n.match(/\bla (\d+)\b/), fn = fm ? +fm[1] : null, zm = n.match(/zona ([ab])\b/), zn = zm ? zm[1].toUpperCase() : null;
-  const F = fn ? S.fechas.find(x => x.n === fn) : null; if (fn && !F) return 'No hay una fecha ' + fn + '. El torneo tiene ' + S.fechas.length + ' fechas.';
+  const F = fn ? FV().find(x => x.n === fn) : null; if (fn && !F) return 'No hay una fecha ' + fn + '. El torneo tiene ' + S.fechas.length + ' fechas.';
   if (!n || /^(hola|buenas|buen dia|buenos dias|buenas tardes|ayuda|que podes|que sabes|help)/.test(n) && !teams.length) return '¡Hola! Soy el asistente del Torneo Cristina Libre. Preguntame cuándo juega un equipo, los resultados, las posiciones, quién descansa o el programa de cada fecha.';
   if (/descansa|libre|bye|no juega|le toca libre/.test(n)) {
-    if (teams.length) return teams.map(t => { const f = S.fechas.filter(x => byesOf(zoneOfTeam(t), x).includes(t)); return '**' + t + '** descansa en: ' + (f.length ? f.map(x => 'fecha ' + x.n + ' (' + fmtDate(x.date).short + ')').join(', ') : 'ninguna fecha, juega todas') + '.'; }).join('\n');
+    if (teams.length) return teams.map(t => { const f = FV().filter(x => byesOf(zoneOfTeam(t), x).includes(t)); return '**' + t + '** descansa en: ' + (f.length ? f.map(x => 'fecha ' + x.n + ' (' + fmtDate(x.date).short + ')').join(', ') : 'ninguna fecha, juega todas') + '.'; }).join('\n');
     const f = F || nextFecha(), by = [].concat(byesOf('A', f), byesOf('B', f)); return 'En la fecha ' + f.n + ' (' + fmtDate(f.date).long + ') ' + (by.length ? 'descansan: ' + by.join(' y ') + '.' : 'no descansa nadie.');
   }
   if (/tabla|posicion|clasific|puesto|puntos tiene|va primero|puntero|lider|quien va/.test(n) && !/reglamento|como se calcula|cuantos puntos (da|vale)/.test(n)) {
