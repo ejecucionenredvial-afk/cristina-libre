@@ -595,8 +595,7 @@ function boletin(){
 function homeView(){
   const st = S.settings;
   return hero() + '<main><div class="wrap"><div class="grid">' + weekPanel() + '</div><div class="grid g21">' + newsPanel() + tablePanel() + '</div><div class="grid">' + recentPanel() + '</div>' +
-    '<div class="grid g21"><section class="panel"><div class="ph"><h2 class="cond">Galería</h2><button class="link" data-act="tab" data-tab="gallery">Ver todas ›</button></div><div class="pb"><div class="gal">' + galleryThumbs(4) + '</div></div></section>' +
-    '<section class="panel"><div class="ph"><h2 class="cond">Sede</h2></div><div class="pb"><div class="ph0" style="aspect-ratio:16/9;margin-bottom:10px">' + svg(ICON.pin, 28) + '</div><div style="font-weight:700;text-transform:uppercase">' + esc(st.venue || 'Cancha a confirmar') + '</div><div class="note">' + (st.address ? esc(st.address) + ' · ' : '') + 'Ciudad: ' + esc(st.city || '') + '</div>' + (mapsUrl() ? '<a class="btn sm" href="' + mapsUrl() + '" target="_blank" rel="noopener" style="margin-top:8px;text-decoration:none;display:inline-flex;align-items:center">Cómo llegar</a>' : '') + '</div></section>' +
+    '<div class="grid"><section class="panel"><div class="ph"><h2 class="cond">Galería</h2><button class="link" data-act="tab" data-tab="gallery">Ver todas ›</button></div><div class="pb"><div class="gal" style="grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr))">' + galleryThumbs(4) + '</div></div></section>' +
     '</div></div></main>';
 }
 function newsItemRow(n){
