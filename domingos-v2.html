@@ -670,31 +670,48 @@ function viewTeams(){
 const ytId = u => { const m = String(u || '').match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/))([\w-]{11})/); return m ? m[1] : ''; };
 const gdId = u => { const m = String(u || '').match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:[^\s]*&)?id=|thumbnail\?(?:[^\s]*&)?id=)([\w-]{15,})/); return m ? m[1] : ''; };
 const gdThumb = (id, w) => 'https://drive.google.com/thumbnail?id=' + id + '&sz=w' + w;
+const DRV = { ph: [], vd: [], loaded: 0, loading: false, err: '' };
+const DRIVE_DIRS = { photos: '1MNyd_nsuMJMuPt7FmNuRlhN_CTqP7sFP', videos: '1LjBqgTM90BfWfPS1amsgKhhnuh7YEV2c' };
+function drvLoad(force){
+  if (!S.driveKey || DRV.loading) return;
+  if (!force && DRV.loaded && Date.now() - DRV.loaded < 300000) return;
+  DRV.loading = true; DRV.err = '';
+  const q = d => fetch('https://www.googleapis.com/drive/v3/files?q=' + encodeURIComponent("'" + d + "' in parents and trashed=false") + '&fields=' + encodeURIComponent('files(id,name,mimeType,createdTime)') + '&orderBy=createdTime%20desc&pageSize=200&key=' + encodeURIComponent(S.driveKey))
+    .then(r => r.json().then(j => { if (!r.ok) throw new Error((j.error && j.error.message) || r.status); return j.files || []; }));
+  Promise.all([q(DRIVE_DIRS.photos), q(DRIVE_DIRS.videos)]).then(res => {
+    DRV.ph = res[0].filter(f => /^image\//.test(f.mimeType)).map(f => f.id);
+    DRV.vd = res[1].filter(f => /^video\//.test(f.mimeType)).map(f => ({ id: f.id, title: String(f.name || 'Video').replace(/\.[^.]+$/, '') }));
+  }).catch(e => { DRV.err = String((e && e.message) || e); }).then(() => { DRV.loaded = Date.now(); DRV.loading = false; if (ui.tab === 'gallery') render(); });
+}
 const vidHost = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
 function mediaUse(){
   const n = S.gallery.length, tot = JSON.stringify({ logo: S.logo === DEF_LOGO ? null : (S.logo || ''), hero: S.hero || '', gallery: S.gallery || [] }).length, max = 950000, avg = n ? (JSON.stringify(S.gallery).length / n) : 70000;
   return { n, pct: Math.min(100, Math.round(tot * 100 / max)), left: Math.max(0, Math.floor((max - tot) / avg)) };
 }
 function viewGallery(){
-  const ed = S.settings.editor, vids = S.videos || [];
+  const ed = S.settings.editor; drvLoad(); const man = S.videos || [];
+  const vids = man.map((v, i) => ({ url: v.url, title: v.title, key: 'm' + i, i })).concat(DRV.vd.filter(a => !man.some(v => gdId(v.url) === a.id)).map(a => ({ url: 'https://drive.google.com/file/d/' + a.id + '/view', title: a.title, key: 'a' + a.id, auto: true })));
   const vcards = vids.length ? '<div class="vgrid">' + vids.map((v, i) => {
     const yt = ytId(v.url), gd = gdId(v.url), can = yt || gd, ttl = esc(v.title || 'Video');
-    const del = ed ? '<button class="btn danger sm" style="position:absolute;right:6px;top:6px;z-index:2;background:var(--panel)" data-act="delvideo" data-i="' + i + '">Quitar</button>' : '';
-    if (can && ui.play === i) {
+    const del = ed && !v.auto ? '<button class="btn danger sm" style="position:absolute;right:6px;top:6px;z-index:2;background:var(--panel)" data-act="delvideo" data-i="' + v.i + '">Quitar</button>' : '';
+    if (can && ui.play === v.key) {
       const src = yt ? 'https://www.youtube-nocookie.com/embed/' + yt + '?autoplay=1&rel=0' : 'https://drive.google.com/file/d/' + gd + '/preview';
       return '<div style="position:relative"><div class="vcard"><iframe src="' + src + '" allow="autoplay; fullscreen" allowfullscreen title="' + ttl + '"></iframe><div class="vl">' + ttl + '<small>' + (gd ? 'Si no arranca, esperá unos segundos: Drive prepara el video.' : esc(vidHost(v.url))) + '</small></div></div>' + del + '</div>';
     }
     const bg = yt ? 'https://img.youtube.com/vi/' + yt + '/hqdefault.jpg' : (gd ? gdThumb(gd, 640) : '');
     const inner = '<div class="vt"' + (bg ? ' style="background-image:url(' + bg + ')"' : '') + '><b>▶</b></div><div class="vl">' + ttl + '<small>' + (can ? 'Tocá para ver acá' : esc(vidHost(v.url))) + '</small></div>';
-    return '<div style="position:relative">' + (can ? '<button class="vcard btn0" data-act="playvid" data-i="' + i + '">' + inner + '</button>' : '<a class="vcard" href="' + esc(v.url) + '" target="_blank" rel="noopener">' + inner + '</a>') + del + '</div>';
+    return '<div style="position:relative">' + (can ? '<button class="vcard btn0" data-act="playvid" data-k="' + v.key + '">' + inner + '</button>' : '<a class="vcard" href="' + esc(v.url) + '" target="_blank" rel="noopener">' + inner + '</a>') + del + '</div>';
   }).join('') + '</div>' : '<p class="note">Todavía no hay videos.' + (ed ? ' Pegá el link de un video de Drive, YouTube o Instagram.' : '') + '</p>';
   const dph = S.dphotos || [];
+  const abox = ed ? '<div class="expbox" style="margin-bottom:12px"><div class="meta">LLENADO AUTOMÁTICO DESDE DRIVE</div><p class="note" style="margin:6px 0">' + (S.driveKey ? (DRV.loading ? 'Leyendo Drive…' : DRV.err ? 'No se pudo leer Drive: ' + esc(DRV.err) + '. Revisá la clave y que las carpetas Fotos y Videos estén compartidas con "cualquiera con el enlace".' : 'Activo: ' + DRV.ph.length + ' fotos y ' + DRV.vd.length + ' videos leídos de Drive (Torneo → Fotos y Videos). Lo que subas ahí aparece solo.') : 'Pegá la clave de Google para que lo que subas a Torneo → Fotos y Videos aparezca solo en la galería.') + '</p><div class="addrow" style="flex-wrap:wrap"><input id="drv_k" value="' + esc(S.driveKey || '') + '" placeholder="Clave de Google (AIza...)" aria-label="Clave de Google Drive" style="flex:2;min-width:180px"><button class="btn sm" data-act="drvkey">Guardar</button>' + (S.driveKey ? '<button class="btn sm" data-act="drvrefresh">Actualizar</button>' : '') + '</div></div>' : '';
   const pbox = ed ? '<div class="expbox" style="margin:12px 0"><div class="meta">AGREGAR FOTOS DE DRIVE (LINKS)</div><p class="note" style="margin:6px 0">Subí las fotos a Drive (Torneo → Fotos), compartilas con "cualquiera con el enlace" y pegá los links, uno por línea. No ocupan lugar en el portal.</p><textarea id="dph_u" rows="3" placeholder="https://drive.google.com/file/d/..." aria-label="Links de fotos de Drive" style="width:100%;box-sizing:border-box"></textarea><div class="addrow" style="margin-top:6px"><button class="btn sm" data-act="adddphoto">Agregar fotos</button></div></div>' : '';
   const mu = mediaUse(), vbox = ed ? '<div class="expbox" style="margin-top:12px"><div class="meta">AGREGAR VIDEO (LINK)</div><p class="note" style="margin:6px 0">Los videos no se suben al portal: se pegan como link, así no se carga nada. Subilo a Drive (Torneo → Videos), compartilo con "cualquiera con el enlace" y pegá el link: se reproduce acá mismo. También sirven YouTube ("no listado") e Instagram.</p><div class="addrow" style="flex-wrap:wrap"><input id="vid_u" placeholder="Link del video (https://...)" aria-label="Link del video" style="flex:2;min-width:180px"><input id="vid_t" placeholder="Título (ej: Goles fecha 1)" aria-label="Título del video" style="flex:1;min-width:140px"><button class="btn sm" data-act="addvideo">Agregar</button></div></div>' : '';
   const use = ed ? '<div class="expbox" style="margin-bottom:12px"><div class="meta">ESPACIO DE FOTOS: ' + mu.n + ' FOTOS · ' + mu.pct + '% USADO</div><div class="meter"><i style="width:' + mu.pct + '%"></i></div><p class="note" style="margin:0">' + (mu.pct >= 90 ? 'Casi lleno: no subas más fotos, o quitá alguna.' : 'Entran unas ' + mu.left + ' fotos más. Las fotos se achican solas al subirlas.') + '</p></div>' : '';
   const dimgs = dph.map((d, i) => '<div style="position:relative"><img loading="lazy" src="' + gdThumb(d.id, 600) + '" alt="Foto del torneo" data-act="zoom" data-id="' + d.id + '" onerror="this.style.opacity=.25;this.alt=\'No se puede ver: compartí la foto con cualquiera con el enlace\'">' + (ed ? '<button class="btn danger sm" style="position:absolute;right:6px;top:6px;background:var(--panel)" data-act="deldphoto" data-i="' + i + '">Quitar</button>' : '') + '</div>').join('');
-  const imgs = (S.gallery.length || dph.length) ? '<div class="gal" style="grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr))">' + dimgs + S.gallery.map((g, i) => '<div style="position:relative"><img src="' + g + '" alt="Foto ' + (i + 1) + ' del torneo">' + (ed ? '<button class="btn danger sm" style="position:absolute;right:6px;top:6px;background:var(--panel)" data-act="delphoto" data-i="' + i + '">Quitar</button>' : '') + '</div>').join('') + '</div>' : '<p class="note">Todavía no hay fotos.' + (ed ? ' Subí las primeras con el botón.' : '') + '</p>';
-  return pageBox('Galería', use + '<div class="meta" style="margin:0 0 8px">FOTOS</div>' + pbox + imgs + '<div class="meta" style="margin:18px 0 8px">VIDEOS</div>' + vcards + vbox + (ui.zoom ? '<div class="zoom" data-act="unzoom"><b>✕</b><img src="' + gdThumb(ui.zoom, 1600) + '" alt="Foto ampliada"></div>' : ''), ed ? '<label class="btn sm" style="display:inline-flex;align-items:center;margin:0;color:var(--ink);cursor:pointer">Subir fotos<input type="file" accept="image/*" multiple data-act="upload" data-kind="gallery" style="display:none"></label>' : '');
+  const dids = dph.map(d => d.id);
+  const aimgs = DRV.ph.filter(id => dids.indexOf(id) < 0).map(id => '<div><img loading="lazy" src="' + gdThumb(id, 600) + '" alt="Foto del torneo" data-act="zoom" data-id="' + id + '" onerror="this.style.opacity=.25"></div>').join('');
+  const imgs = (S.gallery.length || dph.length || DRV.ph.length) ? '<div class="gal" style="grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr))">' + aimgs + dimgs + S.gallery.map((g, i) => '<div style="position:relative"><img src="' + g + '" alt="Foto ' + (i + 1) + ' del torneo">' + (ed ? '<button class="btn danger sm" style="position:absolute;right:6px;top:6px;background:var(--panel)" data-act="delphoto" data-i="' + i + '">Quitar</button>' : '') + '</div>').join('') + '</div>' : '<p class="note">Todavía no hay fotos.' + (ed ? ' Subí las primeras con el botón.' : '') + '</p>';
+  return pageBox('Galería', use + abox + '<div class="meta" style="margin:0 0 8px">FOTOS</div>' + pbox + imgs + '<div class="meta" style="margin:18px 0 8px">VIDEOS</div>' + vcards + vbox + (ui.zoom ? '<div class="zoom" data-act="unzoom"><b>✕</b><img src="' + gdThumb(ui.zoom, 1600) + '" alt="Foto ampliada"></div>' : ''), ed ? '<label class="btn sm" style="display:inline-flex;align-items:center;margin:0;color:var(--ink);cursor:pointer">Subir fotos<input type="file" accept="image/*" multiple data-act="upload" data-kind="gallery" style="display:none"></label>' : '');
 }
 function viewContact(){
   return pageBox('Contacto', '<p style="font-size:17px;line-height:1.6">Para consultas, inscripción de equipos o novedades del torneo:</p><p class="note">WhatsApp de la organización: [COMPLETAR]<br>Sede: ' + esc(S.settings.venue || '[COMPLETAR]') + ' · ' + esc(S.settings.city || '') + '</p>');
@@ -1124,7 +1141,9 @@ document.addEventListener('click', async e => {
     if (!/^https?:\/\//i.test(u)) { toast('Pegá un link que empiece con https://'); return; }
     ui.play = null; S.videos = S.videos || []; S.videos.unshift({ url: u, title: t }); save(); livePush(true); render(); toast('Video agregado');
   }
-  else if (a === 'playvid') { ui.play = +el.dataset.i; render(); }
+  else if (a === 'playvid') { ui.play = el.dataset.k; render(); }
+  else if (a === 'drvkey') { S.driveKey = ((document.getElementById('drv_k') || {}).value || '').trim(); DRV.loaded = 0; DRV.ph = []; DRV.vd = []; save(); livePush(true); drvLoad(true); render(); toast(S.driveKey ? 'Clave guardada' : 'Lectura de Drive desactivada'); }
+  else if (a === 'drvrefresh') { drvLoad(true); render(); }
   else if (a === 'zoom') { ui.zoom = el.dataset.id; render(); }
   else if (a === 'unzoom') { ui.zoom = null; render(); }
   else if (a === 'adddphoto') {
