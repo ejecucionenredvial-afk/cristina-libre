@@ -564,8 +564,10 @@ function recentPanel(){
   return '<section class="panel" aria-label="Partidos recientes"><div class="ph"><h2 class="cond">Partidos recientes · Fecha ' + f.n + '</h2><button class="link" data-act="tab" data-tab="fixture">Ver todos ›</button></div><div class="pb">' + (gs.length ? gs.map(g => matchRow(g, f, false)).join('') : '<p class="note">Todavía no hay resultados.</p>') + '</div></section>';
 }
 function galleryThumbs(n){
-  const g = S.gallery.slice(0, n), out = [];
-  for (let i = 0; i < n; i++) out.push(g[i] ? '<img src="' + g[i] + '" alt="Foto ' + (i + 1) + ' del torneo">' : '<div class="ph0">FOTO</div>');
+  drvLoad();
+  const dids = (S.dphotos || []).map(d => d.id);
+  const g = DRV.ph.filter(id => dids.indexOf(id) < 0).map(id => gdThumb(id, 400)).concat(dids.map(id => gdThumb(id, 400)), S.gallery).slice(0, n), out = [];
+  for (let i = 0; i < n; i++) out.push(g[i] ? '<img loading="lazy" src="' + g[i] + '" alt="Foto ' + (i + 1) + ' del torneo" data-act="tab" data-tab="gallery" style="cursor:pointer">' : '<div class="ph0">FOTO</div>');
   return out.join('');
 }
 function leaderOf(z){ const st = standings(z); return { r: st[0], any: st.some(r => r.pj > 0) }; }
@@ -681,7 +683,7 @@ function drvLoad(force){
   Promise.all([q(DRIVE_DIRS.photos), q(DRIVE_DIRS.videos)]).then(res => {
     DRV.ph = res[0].filter(f => /^image\//.test(f.mimeType)).map(f => f.id);
     DRV.vd = res[1].filter(f => /^video\//.test(f.mimeType)).map(f => ({ id: f.id, title: String(f.name || 'Video').replace(/\.[^.]+$/, '') }));
-  }).catch(e => { DRV.err = String((e && e.message) || e); }).then(() => { DRV.loaded = Date.now(); DRV.loading = false; if (ui.tab === 'gallery') render(); });
+  }).catch(e => { DRV.err = String((e && e.message) || e); }).then(() => { DRV.loaded = Date.now(); DRV.loading = false; if (ui.tab === 'gallery' || ui.tab === 'home') render(); });
 }
 const vidHost = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
 function mediaUse(){
